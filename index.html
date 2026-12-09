@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>수업 타이머 45분 + 쉬는 시간 15분</title>
+<meta name="claude:search" content="수업 시간과 쉬는 시간을 자동으로 번갈아 알려 주는 교실용 타이머입니다. 시작을 누르면 45분 수업 후 알람이 울리고, 15분 쉬는 시간이 끝나면 다시 알람과 함께 다음 수업이 시작되며 계속 반복됩니다. 포모도로 타이머와 비슷하며 큰 숫자 화면이라 교실 TV나 빔프로젝터에 띄우기 좋습니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f3f1ea; --fg:#1d2733; --muted:#5d6874; --panel:#ffffff; --line:#d8d4c8;
+  --btn:#1f3a5f; --btnfg:#ffffff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#151a21; --fg:#eef1f4; --muted:#9aa5b1; --panel:#1f2630; --line:#33404d;
+    --btn:#8fb4e8; --btnfg:#101820;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#151a21; --fg:#eef1f4; --muted:#9aa5b1; --panel:#1f2630; --line:#33404d;
+  --btn:#8fb4e8; --btnfg:#101820;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*,*::before,*::after{box-sizing:inherit}
+body{
+  margin:0;min-height:100%;background:var(--bg);color:var(--fg);
+  font-family:"Gowun Dodum","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  transition:background .6s,color .6s;
+}
+body[data-phase="focus"]{--bg:#1f3a5f;--fg:#f4f7fb;--muted:#b7c6dc;--panel:#2a4a76;--line:#456a9c;--btn:#ffd9a0;--btnfg:#2a1c05}
+body[data-phase="break"]{--bg:#ffd166;--fg:#33250a;--muted:#6b5316;--panel:#ffe29a;--line:#d9a93a;--btn:#33250a;--btnfg:#ffe9b3}
+main{width:100%;max-width:960px;padding:24px 20px 32px;text-align:center}
+.phase{font-family:"Do Hyeon","Apple SD Gothic Neo",sans-serif;font-size:clamp(28px,6vw,56px);margin:0}
+.sub{margin:6px 0 0;color:var(--muted);font-size:clamp(16px,2.4vw,22px)}
+.time{
+  font-family:"Do Hyeon","Apple SD Gothic Neo",sans-serif;
+  font-size:clamp(96px,26vw,280px);line-height:1;margin:.1em 0;
+  font-variant-numeric:tabular-nums;letter-spacing:.02em;
+}
+.bar{height:14px;border-radius:7px;background:var(--panel);overflow:hidden;margin:0 auto 28px;max-width:720px}
+.bar>i{display:block;height:100%;width:0;background:var(--fg);opacity:.85;transition:width .3s linear}
+.row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+button{
+  font:inherit;font-size:20px;padding:14px 28px;border-radius:12px;border:2px solid var(--btn);
+  background:var(--btn);color:var(--btnfg);cursor:pointer;min-width:120px;
+}
+button.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--fg);outline-offset:3px}
+.set{
+  margin:32px auto 0;max-width:560px;padding:16px 20px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel);display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:center;
+}
+.set label{display:flex;align-items:center;gap:8px;font-size:18px}
+.set input[type=number]{
+  width:76px;font:inherit;font-size:20px;padding:8px;border-radius:8px;border:1px solid var(--line);
+  background:var(--bg);color:var(--fg);text-align:center;
+}
+.set select{font:inherit;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button[hidden],div[hidden]{display:none!important}
+.stop{font-size:28px;padding:18px 40px;background:#d6342c;border-color:#d6342c;color:#fff}
+.set input[type=checkbox]{width:22px;height:22px}
+.note{margin-top:18px;font-size:15px;color:var(--muted)}
+.flash{animation:fl .9s ease-in-out 3}
+@keyframes fl{50%{filter:brightness(1.35)}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}body{transition:none}}
+</style>
+</head>
+<body data-phase="idle">
+<main>
+  <h1 class="phase" id="phase">수업 타이머</h1>
+  <p class="sub" id="sub">시작을 누르면 수업 시간과 쉬는 시간이 자동으로 반복돼요.</p>
+  <div class="time" id="time">45:00</div>
+  <div class="bar"><i id="fill"></i></div>
+
+  <div class="row">
+    <button id="go">시작</button>
+    <button id="skip" class="ghost">다음 단계로</button>
+    <button id="reset" class="ghost">처음으로</button>
+  </div>
+
+  <div class="row" style="margin-top:18px">
+    <button id="stop" class="stop" hidden>🔔 알람 끄기</button>
+  </div>
+
+  <div class="set">
+    <label>수업 <input type="number" id="focusMin" min="1" max="180" value="45"> 분</label>
+    <label>쉬는 시간 <input type="number" id="breakMin" min="1" max="60" value="15"> 분</label>
+    <label>알림음
+      <select id="sound">
+        <optgroup label="멜로디 (악기 소리)">
+          <option value="marimba">마림바 멜로디</option>
+          <option value="musicbox">오르골</option>
+          <option value="piano">경쾌한 피아노</option>
+          <option value="synth">신스 팝</option>
+        </optgroup>
+        <optgroup label="알림음">
+          <option value="chime">차임</option>
+          <option value="bell">학교종</option>
+          <option value="digital">삑삑 전자음</option>
+          <option value="soft">부드러운 멜로디</option>
+          <option value="buzzer">부저</option>
+        </optgroup>
+        <optgroup label="기타">
+          <option value="file">내 음악 파일 사용…</option>
+          <option value="none">소리 없음 (화면만 깜빡)</option>
+        </optgroup>
+      </select>
+    </label>
+    <div id="fileRow" hidden style="flex-basis:100%;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
+      <button id="pick" class="ghost" style="font-size:16px;padding:10px 18px;min-width:0">음악 파일 고르기</button>
+      <span id="fileName" style="font-size:15px;color:var(--muted)">선택한 파일이 없어요</span>
+      <input type="file" id="fileIn" accept="audio/*" hidden>
+    </div>
+    <label><input type="checkbox" id="repeat" checked> 끌 때까지 반복 (최대 1분)</label>
+    <button id="test" class="ghost" style="font-size:16px;padding:10px 18px;min-width:0">알람 소리 확인</button>
+  </div>
+  <p class="note" id="note">이 창을 열어 둔 채로 사용하세요. 알람이 울리려면 이 탭이 열려 있어야 해요. 설정은 이 브라우저에 저장돼요.</p>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var phaseEl=$('phase'),subEl=$('sub'),timeEl=$('time'),fillEl=$('fill'),goBtn=$('go'),noteEl=$('note');
+  var fIn=$('focusMin'),bIn=$('breakMin'),soundSel=$('sound'),repeatChk=$('repeat'),stopBtn=$('stop');
+  var phase='idle',running=false,endAt=0,remaining=0,total=0,round=1,timer=null,ctx=null,wake=null;
+
+  function mins(el,def){var v=parseInt(el.value,10);return (isNaN(v)||v<1)?def:v}
+  function fmt(ms){var s=Math.max(0,Math.ceil(ms/1000));var m=Math.floor(s/60);s=s%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s}
+
+  function audio(){
+    try{
+      if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)()}
+      if(ctx.state==='suspended'){ctx.resume()}
+    }catch(e){}
+  }
+  function tone(t0,freq,dur,type,vol){
+    var o=ctx.createOscillator(),g=ctx.createGain();
+    o.type=type||'sine';o.frequency.value=freq;
+    g.gain.setValueAtTime(0.0001,t0);
+    g.gain.exponentialRampToValueAtTime(vol||0.5,t0+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+    o.connect(g);g.connect(out||ctx.destination);o.start(t0);o.stop(t0+dur+0.05);
+  }
+  function bell(t0,freq){
+    var parts=[[1,0.5],[2.76,0.22],[5.4,0.1]];
+    for(var i=0;i<parts.length;i++){tone(t0,freq*parts[i][0],1.6,'sine',parts[i][1])}
+  }
+  // ---- 악기 소리로만 된 멜로디 (모두 직접 만든 곡, 보컬 없음) ----
+  function hz(m){return 440*Math.pow(2,(m-69)/12)}
+  function voice(t,m,d,inst){
+    var f=hz(m);
+    if(inst==='marimba'){tone(t,f,0.55,'sine',0.5);tone(t,f*4,0.09,'sine',0.14)}
+    else if(inst==='musicbox'){tone(t,f,1.6,'sine',0.32);tone(t,f*3,0.5,'sine',0.1);tone(t,f*5,0.15,'sine',0.05)}
+    else if(inst==='piano'){tone(t,f,1.3,'triangle',0.4);tone(t,f*2,0.5,'sine',0.1);tone(t,f*3,0.2,'sine',0.04)}
+    else{tone(t,f,0.3,'square',0.1);tone(t,f*2,0.25,'triangle',0.12)}
+  }
+  function play(t,song){
+    var spb=60/song.bpm,n=song.notes;
+    for(var i=0;i<n.length;i++){voice(t+n[i][1]*spb,n[i][0],n[i][2]*spb,song.inst)}
+  }
+  var MARIMBA={bpm:120,inst:'marimba',notes:[
+    [76,0,.5],[79,.5,.5],[84,1,1],[83,2,.5],[79,2.5,.5],[76,3,1],
+    [74,4,.5],[77,4.5,.5],[81,5,1],[79,6,.5],[77,6.5,.5],[74,7,1],
+    [76,8,.5],[79,8.5,.5],[84,9,.5],[88,9.5,.5],[86,10,1],[84,11,.5],[79,11.5,.5],[72,12,2],
+    [48,0,3],[50,4,3],[48,8,3],[43,12,3]]};
+  var MUSICBOX={bpm:100,inst:'musicbox',notes:[
+    [79,0,1],[84,1,1],[88,2,1],[86,3,1.5],[84,4.5,.5],[83,5,1],[79,6,2],
+    [77,8,1],[81,9,1],[84,10,1],[83,11,1.5],[81,12.5,.5],[79,13,1],[76,14,2]]};
+  var PIANO={bpm:132,inst:'piano',notes:[
+    [72,0,.5],[76,.5,.5],[79,1,.5],[84,1.5,.5],[83,2,.5],[79,2.5,.5],[76,3,1],
+    [74,4,.5],[77,4.5,.5],[81,5,.5],[86,5.5,.5],[84,6,.5],[81,6.5,.5],[77,7,1],
+    [76,8,.5],[79,8.5,.5],[83,9,.5],[88,9.5,.5],[86,10,.5],[83,10.5,.5],[79,11,1],
+    [84,12,.5],[79,12.5,.5],[76,13,.5],[79,13.5,.5],[84,14,2],
+    [48,0,3],[53,4,3],[55,8,3],[48,12,4]]};
+  var SYNTH=(function(){
+    var ch=[[60,64,67,72],[55,59,62,67],[57,60,64,69],[53,57,60,65]],pat=[0,1,2,3,2,1,2,3],n=[];
+    for(var b=0;b<4;b++){for(var i=0;i<8;i++){n.push([ch[b][pat[i]]+12,b*4+i*0.5,.5])}n.push([ch[b][0]-12,b*4,3.5])}
+    return {bpm:140,inst:'synth',notes:n};
+  })();
+  var SOUNDS={
+    chime:function(t,toBreak){
+      var seq=toBreak?[880,660,523,880,660,523]:[523,660,880,523,660,880];
+      for(var i=0;i<seq.length;i++){tone(t+i*0.45,seq[i],0.4,'sine',0.6)}
+    },
+    bell:function(t){
+      for(var i=0;i<4;i++){bell(t+i*1.2,784)}
+    },
+    digital:function(t){
+      for(var i=0;i<6;i++){tone(t+i*0.25,1000,0.12,'square',0.2)}
+    },
+    soft:function(t,toBreak){
+      var seq=toBreak?[784,659,523,392]:[392,523,659,784];
+      for(var i=0;i<seq.length;i++){tone(t+i*0.5,seq[i],1.2,'triangle',0.5)}
+    },
+    buzzer:function(t){
+      for(var i=0;i<3;i++){tone(t+i*0.7,320,0.5,'sawtooth',0.25)}
+    },
+    marimba:function(t){play(t,MARIMBA)},
+    musicbox:function(t){play(t,MUSICBOX)},
+    piano:function(t){play(t,PIANO)},
+    synth:function(t){play(t,SYNTH)},
+    file:function(){},
+    none:function(){}
+  };
+  function currentSound(){return SOUNDS[soundSel.value]?soundSel.value:'chime'}
+  var SDUR={chime:2.8,bell:6.5,digital:1.6,soft:3.2,buzzer:2.2,marimba:8.5,musicbox:10.5,piano:8,synth:7.5,file:0,none:0};
+  var SONGS={marimba:MARIMBA,musicbox:MUSICBOX,piano:PIANO,synth:SYNTH};
+  // 곡은 16박 + 쉬는 4박(= 한 마디, 약 2초). 박자 칸 그대로 이어져서 엇박이 안 생김
+  function timing(snd){
+    var sg=SONGS[snd];
+    if(sg){var spb=60/sg.bpm;return {len:16*spb+0.8,step:20*spb}}
+    return {len:SDUR[snd],step:SDUR[snd]+2};
+  }
+  var ringTimer=null,out=null,fileUrl=null,fileAudio=null;
+  function stopRing(){
+    clearTimeout(ringTimer);ringTimer=null;stopBtn.hidden=true;
+    if(out){try{out.gain.value=0;out.disconnect()}catch(e){}out=null}
+    if(fileAudio){try{fileAudio.pause()}catch(e){}fileAudio=null}
+  }
+  // 반복 소리를 오디오 시계에 한꺼번에 예약해서, 탭이 백그라운드여도 끊기지 않게 함
+  // preview=true 이면 반복 없이 한 번만(내 파일은 5초만) 들려줌
+  function alarm(toBreak,preview){
+    stopRing();audio();if(!ctx)return;
+    var snd=currentSound();
+    if(snd==='none')return;
+    if(snd==='file'){
+      if(!fileUrl)return;
+      var el=new Audio(fileUrl);
+      var loopF=repeatChk.checked&&!preview,endF=Date.now()+60000;
+      el.onended=function(){
+        if(fileAudio!==el)return;
+        if(loopF&&Date.now()+2000<endF){
+          ringTimer=setTimeout(function(){if(fileAudio===el){el.currentTime=0;el.play().catch(function(){})}},2000);
+        }else{stopRing()}
+      };
+      fileAudio=el;
+      el.play().catch(function(){});
+      if(preview){ringTimer=setTimeout(stopRing,5000)}
+      else{stopBtn.hidden=false;if(!loopF){}else{setTimeout(function(){if(fileAudio===el)stopRing()},60000)}}
+      return;
+    }
+    out=ctx.createGain();out.connect(ctx.destination);
+    var t=ctx.currentTime+0.05,tm=timing(snd);
+    SOUNDS[snd](t,toBreak);
+    if(repeatChk.checked&&!preview){
+      // 한 번 끝나면 2초 쉬고 다시 시작 (곡은 박자 칸에 딱 맞춰서), 1분 안에 끝까지 들리는 횟수만 예약
+      var k=1;
+      while(k*tm.step+tm.len<=60){SOUNDS[snd](t+k*tm.step,toBreak);k++}
+      stopBtn.hidden=false;
+      ringTimer=setTimeout(stopRing,((k-1)*tm.step+tm.len+0.3)*1000);
+    }
+  }
+
+  function setPhase(p,carry){
+    phase=p;
+    total=(p==='focus'?mins(fIn,45):mins(bIn,15))*60000;
+    remaining=total-(carry||0);
+    if(remaining<1000)remaining=1000;
+    endAt=Date.now()+remaining;
+    document.body.setAttribute('data-phase',p);
+    if(p==='focus'){
+      phaseEl.textContent='집중 시간';
+      subEl.textContent=round+'교시 · 수업이 끝나면 알람이 울려요';
+    }else{
+      phaseEl.textContent='쉬는 시간';
+      subEl.textContent='물 마시고, 스트레칭하고, 화장실 다녀오세요';
+    }
+    render();
+  }
+
+  function render(){
+    var left=running?endAt-Date.now():remaining;
+    timeEl.textContent=fmt(left);
+    fillEl.style.width=(total?Math.min(100,(1-left/total)*100):0)+'%';
+    document.title=(phase==='idle'?'':(phase==='focus'?'수업 ':'쉬는 시간 ')+fmt(left)+' · ')+'수업 타이머';
+  }
+
+  function flash(){
+    document.body.classList.remove('flash');void document.body.offsetWidth;
+    document.body.classList.add('flash');
+  }
+
+  function tick(){
+    if(!running)return;
+    var left=endAt-Date.now();
+    if(left<=0){
+      var over=-left;
+      if(phase==='focus'){setPhase('break',over);alarm(true)}
+      else{round++;setPhase('focus',over);alarm(false)}
+      running=true;endAt=Date.now()+remaining;
+      flash();
+    }
+    render();
+  }
+
+  async function lock(){
+    try{if('wakeLock' in navigator){wake=await navigator.wakeLock.request('screen')}}catch(e){}
+  }
+  function unlock(){try{if(wake){wake.release();wake=null}}catch(e){}}
+
+  var worker=null;
+  function startTicker(){
+    if(timer||worker)return;
+    try{
+      var blob=new Blob(['setInterval(function(){postMessage(1)},250)'],{type:'text/javascript'});
+      worker=new Worker(URL.createObjectURL(blob));
+      worker.onmessage=function(){tick()};
+    }catch(e){timer=setInterval(tick,250)}
+  }
+  function start(){
+    audio();
+    if(phase==='idle'){round=1;setPhase('focus',0)}
+    running=true;endAt=Date.now()+remaining;
+    goBtn.textContent='일시정지';
+    startTicker();
+    lock();
+  }
+  function pause(){
+    remaining=endAt-Date.now();running=false;
+    goBtn.textContent='계속';
+    unlock();render();
+  }
+  goBtn.onclick=function(){running?pause():start()};
+
+  $('skip').onclick=function(){
+    audio();
+    if(phase==='idle'){return}
+    var wasRunning=running;
+    if(phase==='focus'){setPhase('break',0);alarm(true)}
+    else{round++;setPhase('focus',0);alarm(false)}
+    running=wasRunning;
+    if(running)endAt=Date.now()+remaining;
+    render();
+  };
+  $('reset').onclick=function(){
+    running=false;phase='idle';round=1;unlock();stopRing();
+    document.body.setAttribute('data-phase','idle');
+    phaseEl.textContent='수업 타이머';
+    subEl.textContent='시작을 누르면 수업 시간과 쉬는 시간이 자동으로 반복돼요.';
+    total=0;remaining=mins(fIn,45)*60000;
+    goBtn.textContent='시작';
+    timeEl.textContent=fmt(remaining);fillEl.style.width='0';
+    document.title='수업 타이머';
+  };
+  $('test').onclick=function(){audio();alarm(true)};
+  stopBtn.onclick=stopRing;
+
+  function syncIdle(){
+    if(phase==='idle'){timeEl.textContent=fmt(mins(fIn,45)*60000)}
+  }
+  fIn.oninput=syncIdle;
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden&&running){lock();tick()}
+  });
+  var KEY='classTimer.v1';
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({f:fIn.value,b:bIn.value,s:soundSel.value,r:repeatChk.checked}))}catch(e){}}
+  function load(){
+    try{
+      var d=JSON.parse(localStorage.getItem(KEY)||'null');
+      if(d){if(d.f)fIn.value=d.f;if(d.b)bIn.value=d.b;if(d.s&&SOUNDS[d.s]&&d.s!=='file')soundSel.value=d.s;if(typeof d.r==='boolean')repeatChk.checked=d.r}
+    }catch(e){}
+  }
+  fIn.addEventListener('change',save);
+  bIn.addEventListener('change',save);
+  function showFileRow(){$('fileRow').hidden=(soundSel.value!=='file')}
+  soundSel.addEventListener('change',function(){
+    save();showFileRow();
+    if(soundSel.value==='file'&&!fileUrl){$('fileIn').click();return}
+    alarm(true,true);
+  });
+  $('pick').onclick=function(){$('fileIn').click()};
+  $('fileIn').addEventListener('change',function(){
+    var f=this.files&&this.files[0];if(!f)return;
+    if(fileUrl){try{URL.revokeObjectURL(fileUrl)}catch(e){}}
+    fileUrl=URL.createObjectURL(f);
+    $('fileName').textContent=f.name;
+    alarm(true,true);
+  });
+  repeatChk.addEventListener('change',function(){save();if(!repeatChk.checked)stopRing()});
+  load();
+  showFileRow();
+  syncIdle();
+})();
+</script>
+</body>
+</html>
